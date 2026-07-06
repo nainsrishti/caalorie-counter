@@ -1,0 +1,351 @@
+import React, { useState, useEffect, useCallback } from "react";
+import { Plus, Trash2, Flame, Egg, ChevronLeft, ChevronRight } from "lucide-react";
+
+const todayKey = (d) => {
+  const dt = new Date(d);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(
+    dt.getDate()
+  ).padStart(2, "0")}`;
+};
+
+const prettyDate = (key) => {
+  const [y, m, d] = key.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  return dt.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" });
+};
+
+const PROTEIN_TARGET = 90; // midpoint of 80-110g range
+const CALORIE_TARGET = 1800;
+
+export default function DailyLedger() {
+  const [dateKey, setDateKey] = useState(todayKey(new Date()));
+  const [entries, setEntries] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [name, setName] = useState("");
+  const [cal, setCal] = useState("");
+  const [protein, setProtein] = useState("");
+  const [error, setError] = useState("");
+
+  const storageKey = `ledger:${dateKey}`;
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await window.storage.get(storageKey, false);
+      setEntries(res ? JSON.parse(res.value) : []);
+    } catch {
+      setEntries([]);
+    }
+    setLoading(false);
+  }, [storageKey]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const save = async (next) => {
+    setEntries(next);
+    try {
+      await window.storage.set(storageKey, JSON.stringify(next), false);
+    } catch {
+      setError("Couldn't save — try again.");
+    }
+  };
+
+  const addEntry = () => {
+    if (!name.trim() || !cal) {
+      setError("Add a food name and calories at least.");
+      return;
+    }
+    setError("");
+    const next = [
+      ...entries,
+      {
+        id: Date.now().toString(),
+        name: name.trim(),
+        cal: Number(cal) || 0,
+        protein: Number(protein) || 0,
+      },
+    ];
+    save(next);
+    setName("");
+    setCal("");
+    setProtein("");
+  };
+
+  const removeEntry = (id) => {
+    save(entries.filter((e) => e.id !== id));
+  };
+
+  const shiftDay = (delta) => {
+    const [y, m, d] = dateKey.split("-").map(Number);
+    const dt = new Date(y, m - 1, d + delta);
+    setDateKey(todayKey(dt));
+  };
+
+  const totalCal = entries.reduce((s, e) => s + e.cal, 0);
+  const totalProtein = entries.reduce((s, e) => s + e.protein, 0);
+  const proteinPct = Math.min(100, Math.round((totalProtein / PROTEIN_TARGET) * 100));
+  const calPct = Math.min(100, Math.round((totalCal / CALORIE_TARGET) * 100));
+
+  return (
+    <div
+      style={{
+        minHeight: "100vh",
+        background: "#161310",
+        color: "#e9e2d3",
+        fontFamily: "'Iowan Old Style','Georgia',serif",
+        padding: "32px 16px 60px",
+      }}
+    >
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;1,400&family=EB+Garamond:ital@0;1&display=swap');
+        .lg-display { font-family: 'Cormorant Garamond', serif; }
+        .lg-utility { font-family: 'EB Garamond', serif; letter-spacing: 0.08em; text-transform: uppercase; }
+        input::placeholder { color: #6b6255; }
+        .lg-row:hover .lg-del { opacity: 1; }
+      `}</style>
+
+      <div style={{ maxWidth: 480, margin: "0 auto" }}>
+        {/* Header */}
+        <div style={{ textAlign: "center", marginBottom: 28 }}>
+          <div className="lg-utility" style={{ fontSize: 11, color: "#a8873c", marginBottom: 6 }}>
+            The Daily Ledger
+          </div>
+          <div className="lg-display" style={{ fontSize: 30, fontStyle: "italic", color: "#e9e2d3" }}>
+            an account of what was eaten
+          </div>
+        </div>
+
+        {/* Date nav */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            borderTop: "1px solid #3a352c",
+            borderBottom: "1px solid #3a352c",
+            padding: "10px 4px",
+            marginBottom: 24,
+          }}
+        >
+          <button
+            onClick={() => shiftDay(-1)}
+            style={{ background: "none", border: "none", color: "#a8873c", cursor: "pointer", padding: 6 }}
+            aria-label="Previous day"
+          >
+            <ChevronLeft size={18} />
+          </button>
+          <div className="lg-utility" style={{ fontSize: 12, color: "#c9c0ac" }}>
+            {prettyDate(dateKey)}
+          </div>
+          <button
+            onClick={() => shiftDay(1)}
+            style={{ background: "none", border: "none", color: "#a8873c", cursor: "pointer", padding: 6 }}
+            aria-label="Next day"
+          >
+            <ChevronRight size={18} />
+          </button>
+        </div>
+
+        {loading ? (
+          <div style={{ textAlign: "center", color: "#6b6255", padding: 40 }}>Opening the ledger…</div>
+        ) : (
+          <>
+            {/* Totals */}
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr",
+                gap: 12,
+                marginBottom: 26,
+              }}
+            >
+              <div style={{ border: "1px solid #3a352c", padding: "14px 16px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
+                  <Flame size={14} color="#a8452f" />
+                  <span className="lg-utility" style={{ fontSize: 10, color: "#8a8172" }}>
+                    Calories
+                  </span>
+                </div>
+                <div className="lg-display" style={{ fontSize: 26 }}>
+                  {totalCal.toLocaleString()}
+                  <span style={{ fontSize: 14, color: "#8a8172" }}> / {CALORIE_TARGET}</span>
+                </div>
+                <div style={{ height: 3, background: "#2a261f", marginTop: 8 }}>
+                  <div style={{ height: "100%", width: `${calPct}%`, background: "#a8452f" }} />
+                </div>
+              </div>
+
+              <div style={{ border: "1px solid #3a352c", padding: "14px 16px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
+                  <Egg size={14} color="#5c6b52" />
+                  <span className="lg-utility" style={{ fontSize: 10, color: "#8a8172" }}>
+                    Protein
+                  </span>
+                </div>
+                <div className="lg-display" style={{ fontSize: 26 }}>
+                  {totalProtein}
+                  <span style={{ fontSize: 14, color: "#8a8172" }}>g / {PROTEIN_TARGET}g</span>
+                </div>
+                <div style={{ height: 3, background: "#2a261f", marginTop: 8 }}>
+                  <div style={{ height: "100%", width: `${proteinPct}%`, background: "#5c6b52" }} />
+                </div>
+              </div>
+            </div>
+
+            {/* Entries */}
+            <div style={{ marginBottom: 24 }}>
+              {entries.length === 0 ? (
+                <div
+                  style={{
+                    textAlign: "center",
+                    padding: "24px 0",
+                    color: "#6b6255",
+                    fontStyle: "italic",
+                    fontSize: 15,
+                  }}
+                >
+                  Nothing entered yet for this day.
+                </div>
+              ) : (
+                entries.map((e) => (
+                  <div
+                    key={e.id}
+                    className="lg-row"
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      padding: "10px 2px",
+                      borderBottom: "1px solid #2a261f",
+                    }}
+                  >
+                    <div style={{ fontSize: 16 }}>{e.name}</div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+                      <span style={{ fontSize: 13, color: "#a8452f" }}>{e.cal} kcal</span>
+                      <span style={{ fontSize: 13, color: "#5c6b52" }}>{e.protein}g</span>
+                      <button
+                        className="lg-del"
+                        onClick={() => removeEntry(e.id)}
+                        style={{
+                          opacity: 0,
+                          transition: "opacity 0.15s",
+                          background: "none",
+                          border: "none",
+                          color: "#8a8172",
+                          cursor: "pointer",
+                          padding: 2,
+                        }}
+                        aria-label={`Remove ${e.name}`}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Add form */}
+            <div style={{ border: "1px solid #3a352c", padding: 16 }}>
+              <div className="lg-utility" style={{ fontSize: 10, color: "#8a8172", marginBottom: 10 }}>
+                Add an entry
+              </div>
+              <input
+                value={name}
+                onChange={(ev) => setName(ev.target.value)}
+                placeholder="What did you eat?"
+                style={{
+                  width: "100%",
+                  background: "transparent",
+                  border: "none",
+                  borderBottom: "1px solid #3a352c",
+                  color: "#e9e2d3",
+                  fontSize: 16,
+                  padding: "6px 2px",
+                  marginBottom: 10,
+                  outline: "none",
+                  fontFamily: "inherit",
+                }}
+              />
+              <div style={{ display: "flex", gap: 10, marginBottom: 12 }}>
+                <input
+                  value={cal}
+                  onChange={(ev) => setCal(ev.target.value.replace(/[^0-9]/g, ""))}
+                  placeholder="Calories"
+                  inputMode="numeric"
+                  style={{
+                    flex: 1,
+                    background: "transparent",
+                    border: "none",
+                    borderBottom: "1px solid #3a352c",
+                    color: "#a8452f",
+                    fontSize: 15,
+                    padding: "6px 2px",
+                    outline: "none",
+                    fontFamily: "inherit",
+                  }}
+                />
+                <input
+                  value={protein}
+                  onChange={(ev) => setProtein(ev.target.value.replace(/[^0-9]/g, ""))}
+                  placeholder="Protein (g)"
+                  inputMode="numeric"
+                  style={{
+                    flex: 1,
+                    background: "transparent",
+                    border: "none",
+                    borderBottom: "1px solid #3a352c",
+                    color: "#5c6b52",
+                    fontSize: 15,
+                    padding: "6px 2px",
+                    outline: "none",
+                    fontFamily: "inherit",
+                  }}
+                />
+              </div>
+              {error && (
+                <div style={{ color: "#a8452f", fontSize: 12, marginBottom: 10, fontStyle: "italic" }}>
+                  {error}
+                </div>
+              )}
+              <button
+                onClick={addEntry}
+                style={{
+                  width: "100%",
+                  background: "#a8873c",
+                  border: "none",
+                  color: "#161310",
+                  padding: "10px 0",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 6,
+                  cursor: "pointer",
+                  fontFamily: "inherit",
+                  fontSize: 14,
+                  letterSpacing: "0.05em",
+                }}
+              >
+                <Plus size={16} /> Add to ledger
+              </button>
+            </div>
+
+            <div
+              style={{
+                textAlign: "center",
+                fontSize: 11,
+                color: "#5c5646",
+                marginTop: 18,
+                fontStyle: "italic",
+              }}
+            >
+              Entries are saved per day and stay here when you come back.
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
